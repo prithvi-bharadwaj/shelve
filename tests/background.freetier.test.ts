@@ -56,6 +56,27 @@ describe("shelve free tier", () => {
     ).rejects.toThrow(/temporary security check/i);
   });
 
+  it("maps 5xx outages to friendly messages instead of raw codes", async () => {
+    harness = await loadBackground();
+    const reply = (status: number, body: unknown) => ({
+      status,
+      ok: false,
+      headers: { get: () => null },
+      json: async () => {
+        if (body === null) throw new Error("not json");
+        return body;
+      },
+      text: async () => (body === null ? "DEPLOYMENT_PAUSED" : JSON.stringify(body)),
+    });
+    harness.fetchMock
+      .mockResolvedValueOnce(reply(503, null))
+      .mockResolvedValueOnce(reply(503, { error: "capacity", retryTomorrow: true }));
+    const { PROVIDERS } = await import("../public/background/providers.js");
+    const call = () => PROVIDERS.shelve.classify({}, "s", "u", { type: "object", properties: {} });
+    await expect(call()).rejects.toThrow(/temporarily unavailable/i);
+    await expect(call()).rejects.toThrow(/at capacity today/i);
+  });
+
   it("reuses the same install token across calls", async () => {
     harness = await loadBackground((mock) => mock.seedLocal({ installToken: "11111111-2222-3333-4444-555555555555" }));
     const notFound = { status: 500, ok: false, headers: { get: () => null }, json: async () => ({}), text: async () => "{}" };

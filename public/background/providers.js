@@ -54,6 +54,16 @@ export const PROVIDERS = {
         error.quota = true; // out-of-quota, not a failure: surfaces the upgrade screen
         throw error;
       }
+      if (resp.status >= 500) {
+        // Server-side outages (hosting paused, metering down, upstream model
+        // overloaded) arrive as bare codes or HTML; never show those raw.
+        const body = await resp.json().catch(() => null);
+        throw new Error(
+          body?.error === "capacity"
+            ? "Shelve's free service is at capacity today — it resets tomorrow, or add your own API key in Settings."
+            : "Shelve's free service is temporarily unavailable — try again in a few minutes, or add your own API key in Settings."
+        );
+      }
       const data = await readApiResponse(resp);
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
       const usage = {
